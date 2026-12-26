@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Plan dnia</title>
+<meta name="claude:search" content="Lista zadań na każdy dzień. Dodaje się zadania z godziną, powtarza je codziennie, odhacza i widzi postęp dnia.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Plan dnia">
+<style>
+:root{--bg:#f2f5f1;--box:#fff;--ink:#10271f;--mute:#56705f;--acc:#0f6b4f;--on:#fff;--soft:#dfe9e2;--bad:#b83a2b;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0b1a15;--box:#132a22;--ink:#e9f7ee;--mute:#9dbcab;--acc:#b7f36b;--on:#10271f;--soft:#21443a;--bad:#ff9a8a;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0b1a15;--box:#132a22;--ink:#e9f7ee;--mute:#9dbcab;--acc:#b7f36b;--on:#10271f;--soft:#21443a;--bad:#ff9a8a;color-scheme:dark}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 ui-rounded,system-ui,sans-serif}
+main{max-width:460px;margin:auto;padding:16px 16px 100px}
+input,select,button{font:inherit;color:var(--ink);background:var(--soft);border:0;border-radius:14px;padding:12px;width:100%;min-width:0}
+button{cursor:pointer;font-weight:700}
+.go{background:var(--acc);color:var(--on)}
+.nav{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;text-align:center;font-weight:700}
+.sum{font-size:3rem;font-weight:800;text-align:center;letter-spacing:-.03em;margin-top:8px}
+.mute,small{color:var(--mute)}.center{text-align:center}.bad{color:var(--bad)}
+h2{font-size:1.1rem;margin:22px 0 10px}
+.cards{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px}
+.pay{flex:0 0 230px;height:136px;scroll-snap-align:start;border-radius:20px;padding:16px;color:#fff;display:flex;flex-direction:column;justify-content:space-between;text-align:left}
+.pay b{font-size:1.5rem}
+.box{background:var(--box);border-radius:20px;padding:4px 14px}
+.item{display:grid;grid-template-columns:40px 1fr auto auto;gap:10px;align-items:center;padding:10px 0;overflow-wrap:anywhere}
+.ico{font-size:1.3rem;background:var(--soft);border-radius:12px;height:40px;display:grid;place-items:center}
+.item small{display:block}.item button{width:auto;padding:6px 9px}
+.track{grid-column:2/-1;height:6px;border-radius:3px;background:var(--soft)}
+.track i{display:block;height:100%;border-radius:3px;background:var(--acc)}
+.stack{display:grid;gap:10px}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--box);display:flex;gap:8px;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px))}
+nav button{background:none}nav button.on{background:var(--acc);color:var(--on)}
+[hidden]{display:none!important}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:12px}
+.days button{padding:8px 0;font-size:.85rem}.days .on{background:var(--acc);color:var(--on)}
+.task{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;padding:8px 0;overflow-wrap:anywhere}
+.task button{width:auto;padding:8px 10px}.task .chk{width:44px;height:44px}
+.done span{text-decoration:line-through;color:var(--mute)}
+.every{display:flex;gap:10px;align-items:center}.every input{width:22px;height:22px}
+</style>
+</head>
+<body>
+<main>
+<div class="nav"><button id="prev" aria-label="Poprzedni dzień">‹</button><span id="day"></span><button id="next" aria-label="Następny dzień">›</button></div>
+<div class="days" id="week"></div>
+<div class="sum" id="sum"></div>
+<div class="center mute" id="left"></div>
+<div class="track" style="height:10px;margin-top:10px"><i id="bar"></i></div>
+<div class="stack" style="margin-top:18px">
+<input id="text" maxlength="120" placeholder="Co masz do zrobienia?" aria-label="Zadanie">
+<input id="time" type="time" aria-label="Godzina (opcjonalnie)">
+<label class="every"><input type="checkbox" id="daily">Powtarzaj codziennie od tego dnia</label>
+<button class="go" id="add">Dodaj zadanie</button>
+</div>
+<h2>Plan na ten dzień</h2><div class="box" id="list"></div>
+<div class="center bad" id="err"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let data={tasks:[]};
+try{data=Object.assign(data,JSON.parse(localStorage.getItem('zadania')))}catch(e){}
+const save=()=>{try{localStorage.setItem('zadania',JSON.stringify(data))}catch(e){$('err').textContent='Nie udało się zapisać danych.'}};
+const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const date=s=>new Date(s+'T12:00');
+const shift=(s,n)=>{const d=date(s);d.setDate(d.getDate()+n);return iso(d)};
+let day=iso(new Date()),ask=null;
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text||'';if(cls)e.className=cls;return e}
+function draw(){
+const list=data.tasks.filter(t=>t.daily?t.date<=day&&!(t.end&&day>=t.end):t.date===day).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99')||a.id-b.id);
+const n=list.filter(t=>t.done[day]).length;
+$('day').textContent=date(day).toLocaleDateString('pl-PL',{weekday:'long',day:'numeric',month:'long'});
+const monday=shift(day,-((date(day).getDay()+6)%7));
+$('week').replaceChildren(...['Pn','Wt','Śr','Cz','Pt','So','Nd'].map((name,i)=>{const d=shift(monday,i),b=el('button',name+' '+date(d).getDate(),d===day?'on':'');b.onclick=()=>{day=d;ask=null;draw()};return b}));
+$('sum').textContent=n+' / '+list.length;
+$('left').textContent=!list.length?'Zaplanuj swój dzień':n===list.length?'Wszystko zrobione, brawo!':'Zrobione zadania';
+$('bar').style.width=(list.length?n/list.length*100:0)+'%';
+$('list').replaceChildren(...list.map(t=>{const done=!!t.done[day],r=el('div','','task'+(done?' done':''));
+const c=el('button',done?'✓':'','chk'+(done?' go':''));c.setAttribute('aria-label',done?'Cofnij':'Oznacz jako zrobione');c.onclick=()=>{if(done)delete t.done[day];else t.done[day]=1;save();draw()};
+const info=el('div');info.append(el('span',t.text),el('small',[t.time,t.daily?'codziennie':''].filter(Boolean).join(', ')));info.lastChild.style.display='block';
+const x=el('button',ask===t.id?(t.daily?'Zakończyć?':'Usunąć?'):'✕',ask===t.id?'bad':'');x.setAttribute('aria-label','Usuń');
+x.onclick=()=>{if(ask===t.id){if(t.daily&&t.date<day)t.end=day;else data.tasks=data.tasks.filter(k=>k!==t);ask=null;save()}else ask=t.id;draw()};
+r.append(c,info,x);return r}));
+if(!list.length)$('list').append(el('p','Brak zadań. Dodaj pierwsze powyżej.','mute'));
+}
+$('add').onclick=()=>{const text=$('text').value.trim();if(!text){$('err').textContent='Wpisz treść zadania.';return}
+$('err').textContent='';data.tasks.push({id:Date.now(),text,date:day,time:$('time').value,daily:$('daily').checked,done:{}});
+$('text').value=$('time').value='';$('daily').checked=false;save();draw()};
+$('prev').onclick=()=>{day=shift(day,-1);ask=null;draw()};$('next').onclick=()=>{day=shift(day,1);ask=null;draw()};
+draw();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
